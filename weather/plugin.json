@@ -7,7 +7,7 @@
   "keywords": "weather tianqi 天气 气温 预报 forecast 温度",
   "kind": "third-party",
   "trust": "full",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "min_yhub": "0.1.8",
   "enable": {
     "default": true
