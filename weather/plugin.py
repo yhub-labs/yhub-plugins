@@ -15,17 +15,34 @@ Rootless: open-meteo is free and needs no key, so there is nothing to configure 
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import pathlib
 import sys
 
 from yhub.plugin_api import ToolError, clip, err, lang as ui_lang, ok, translator
 
-_HERE = str(pathlib.Path(__file__).resolve().parent)
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+_HERE = pathlib.Path(__file__).resolve().parent
 
-import weather_impl as W  # noqa: E402  (after the sys.path bootstrap)
+
+def _load_impl(name: str):
+    """Execute ``<name>.py`` from this plugin directory — always the file that is on disk now.
+
+    A plain ``import`` would hand back whatever module is already in ``sys.modules``. The host
+    re-executes ``plugin.py`` when the plugin is reinstalled or updated while it runs
+    (``restart_required: false``), so ``plugin.py`` would be the new code while its helper module
+    stayed the copy the restarted-nothing process loaded at startup — nil handlers, or a message that
+    blames the network for an ``AttributeError``. Loading by path under this plugin's own module name
+    keeps both halves from the same install.
+    """
+    spec = importlib.util.spec_from_file_location(f"yhub_plugin_{name}", _HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+W = _load_impl("weather_impl")
 
 t = translator("weather")
 
