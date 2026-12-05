@@ -70,8 +70,8 @@ def _tiles() -> list[dict]:
             "order": 60 + i,
             "title": loc["name"][:16],       # the location's own name: user data, never translated
             "source": f"weather:{loc['id']}",
-            "stale_after": 3600,
-            "refresh": 900,
+            "stale_after": 2700,
+            "refresh": 120,
             "href": "/?tool=weather",
             "group": "weather",
             "critical": False,
