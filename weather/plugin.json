@@ -1,0 +1,158 @@
+{
+  "schema": 2,
+  "id": "weather",
+  "name": "@name",
+  "icon": "sun",
+  "description": "@description",
+  "keywords": "weather tianqi 天气 气温 预报 forecast 温度",
+  "kind": "third-party",
+  "trust": "full",
+  "version": "0.1.0",
+  "min_yhub": "0.1.8",
+  "enable": {
+    "default": true
+  },
+  "faces": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/api/weather/config",
+        "handler": "_config_get",
+        "params": []
+      },
+      {
+        "method": "POST",
+        "path": "/api/weather/config",
+        "handler": "_config_save",
+        "params": [
+          {
+            "name": "payload",
+            "in": "body",
+            "fields": [
+              {
+                "name": "unit",
+                "type": "str",
+                "help": "@param.unit"
+              },
+              {
+                "name": "locations",
+                "type": "str",
+                "help": "@param.locations"
+              }
+            ],
+            "default": ""
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/weather",
+        "handler": "_forecast",
+        "params": [
+          {
+            "name": "location",
+            "type": "str",
+            "required": false,
+            "help": "@param.location",
+            "default": ""
+          }
+        ]
+      }
+    ],
+    "cli": {
+      "command": "weather",
+      "help": "@cli.help",
+      "subcommands": [
+        {
+          "name": "now",
+          "help": "@cli.now",
+          "handler": "_cli_now",
+          "params": [
+            {
+              "name": "location",
+              "type": "str",
+              "required": false,
+              "help": "@param.location",
+              "default": "",
+              "positional": true,
+              "nargs": "?"
+            }
+          ]
+        },
+        {
+          "name": "forecast",
+          "help": "@cli.forecast",
+          "handler": "_cli_forecast",
+          "params": [
+            {
+              "name": "location",
+              "type": "str",
+              "required": false,
+              "help": "@param.location",
+              "default": "",
+              "positional": true,
+              "nargs": "?"
+            }
+          ]
+        },
+        {
+          "name": "list",
+          "help": "@cli.list",
+          "handler": "_cli_list"
+        },
+        {
+          "name": "add",
+          "help": "@cli.add",
+          "handler": "_cli_add",
+          "params": [
+            {
+              "name": "name",
+              "type": "str",
+              "positional": true,
+              "help": "@param.name",
+              "default": "",
+              "nargs": "?"
+            },
+            {
+              "name": "lat",
+              "type": "str",
+              "required": false,
+              "help": "@param.lat",
+              "default": "",
+              "positional": true,
+              "nargs": "?"
+            },
+            {
+              "name": "lon",
+              "type": "str",
+              "required": false,
+              "help": "@param.lon",
+              "default": "",
+              "positional": true,
+              "nargs": "?"
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "help": "@cli.remove",
+          "handler": "_cli_remove",
+          "params": [
+            {
+              "name": "location",
+              "type": "str",
+              "positional": true,
+              "help": "@param.location",
+              "default": "",
+              "nargs": "?"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "launcher": true,
+    "panel": "panel/index.html"
+  }
+}

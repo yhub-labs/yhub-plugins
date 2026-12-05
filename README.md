@@ -7,6 +7,7 @@ release cycle instead of inside the host.
 | --- | --- |
 | [`zdic`](zdic/) | Chinese characters and words: pinyin, radicals, stroke counts, definitions |
 | [`memos`](memos/) | Your [Memos](https://github.com/usememos/memos) notes by day, plus a compose box |
+| [`weather`](weather/) | Current conditions and a 7-day forecast per location, one wall card each ([open-meteo](https://open-meteo.com/), no key) |
 
 Each directory is one plugin (`plugin.json` + `plugin.py` + `locales/` + optional `panel/`), and
 `registry.json` is the static index consumed by `yhub plugin search/install`.

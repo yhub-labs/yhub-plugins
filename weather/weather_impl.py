@@ -1,0 +1,184 @@
+"""Weather plugin implementation: config file, open-meteo reads, WMO code → text/icon.
+
+Kept out of ``plugin.py`` so the adapter file stays a thin declaration (the same split the
+installed plugins use, e.g. ``memos_impl.py``). Only the standard library and ``requests`` are
+needed — open-meteo is free and needs no key.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+from typing import Any
+
+import requests
+
+CONFIG_NAME = "weather.json"
+API = "https://api.open-meteo.com/v1/forecast"
+TIMEOUT = 8
+
+#: WMO weather interpretation codes → (locale key, emoji). One table for text, icon and the panel.
+WMO: dict[int, tuple[str, str]] = {
+    0: ("wmo.clear", "☀️"), 1: ("wmo.mainly_clear", "🌤️"), 2: ("wmo.partly_cloudy", "⛅"),
+    3: ("wmo.overcast", "☁️"), 45: ("wmo.fog", "🌫️"), 48: ("wmo.rime", "🌫️"),
+    51: ("wmo.drizzle", "🌦️"), 53: ("wmo.drizzle", "🌦️"), 55: ("wmo.drizzle", "🌦️"),
+    56: ("wmo.freezing_drizzle", "🌧️"), 57: ("wmo.freezing_drizzle", "🌧️"),
+    61: ("wmo.rain", "🌧️"), 63: ("wmo.rain", "🌧️"), 65: ("wmo.rain", "🌧️"),
+    66: ("wmo.freezing_rain", "🌧️"), 67: ("wmo.freezing_rain", "🌧️"),
+    71: ("wmo.snow", "🌨️"), 73: ("wmo.snow", "🌨️"), 75: ("wmo.snow", "❄️"),
+    77: ("wmo.snow_grains", "🌨️"),
+    80: ("wmo.showers", "🌦️"), 81: ("wmo.showers", "🌦️"), 82: ("wmo.showers", "⛈️"),
+    85: ("wmo.snow_showers", "🌨️"), 86: ("wmo.snow_showers", "🌨️"),
+    95: ("wmo.thunderstorm", "⛈️"), 96: ("wmo.thunderstorm", "⛈️"), 99: ("wmo.thunderstorm", "⛈️"),
+}
+
+#: First run has **no** location on purpose: a default city would be a guess (and its name would be a
+#: Chinese literal in code, which `scripts/verify-i18n.py` rejects). `status` says what to do instead.
+DEFAULT: dict[str, Any] = {"unit": "c", "locations": []}
+
+
+def config_dir() -> pathlib.Path:
+    """The host's config root, same lookup order as the host (`YHUB_SETTINGS_FILE` > `YHUB_CONFIG_DIR` > `~/.yhub`)."""
+    explicit = os.environ.get("YHUB_SETTINGS_FILE", "").strip()
+    if explicit:
+        return pathlib.Path(explicit).expanduser().parent
+    raw = os.environ.get("YHUB_CONFIG_DIR", "").strip()
+    if raw:
+        return pathlib.Path(raw).expanduser()
+    return pathlib.Path.home() / ".yhub"
+
+
+def config_path() -> pathlib.Path:
+    return config_dir() / CONFIG_NAME
+
+
+def slug(text: str, fallback: str = "x") -> str:
+    """A stable cell-id suffix: ASCII kept (readable), anything else gets a short hash of the name.
+
+    Falling back to one constant for every non-ASCII name would collide — `上海` and `北京` would both
+    become `place`, and one of them would silently overwrite the other.
+    """
+    import hashlib
+    import re
+
+    raw = (text or "").strip()
+    ascii_part = re.sub(r"[^a-z0-9-]+", "-", raw.lower()).strip("-")
+    if ascii_part:
+        return ascii_part
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
+    return f"{fallback}-{digest}"  # same convention as the host (`x-<hash>`)
+
+
+def load() -> dict[str, Any]:
+    path = config_path()
+    if not path.exists():
+        return {"unit": DEFAULT["unit"], "locations": []}
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {"unit": DEFAULT["unit"], "locations": []}
+    unit = raw.get("unit") if raw.get("unit") in ("c", "f") else DEFAULT["unit"]
+    locations = []
+    for item in raw.get("locations") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            lat, lon = float(item["lat"]), float(item["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        name = str(item.get("name") or f"{lat:.2f},{lon:.2f}")[:40]
+        locations.append({
+            "id": slug(str(item.get("id") or name))[:32],
+            "name": name,
+            "lat": round(lat, 4),
+            "lon": round(lon, 4),
+        })
+    return {"unit": unit, "locations": locations}
+
+
+def save(cfg: dict[str, Any]) -> dict[str, Any]:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+    return cfg
+
+
+def unit_label(unit: str) -> str:
+    return "°F" if unit == "f" else "°C"
+
+
+def temp(value: float | None, unit: str) -> str:
+    if value is None:
+        return "—"
+    shown = value * 9 / 5 + 32 if unit == "f" else value
+    return f"{round(shown)}{unit_label(unit)}"
+
+
+def wmo_text(code: Any) -> str:
+    key, emoji = WMO.get(int(code) if isinstance(code, (int, float)) else -1, ("wmo.unknown", "🌡️"))
+    return key
+
+
+def wmo_emoji(code: Any) -> str:
+    return WMO.get(int(code) if isinstance(code, (int, float)) else -1, ("wmo.unknown", "🌡️"))[1]
+
+
+def fetch(loc: dict[str, Any]) -> dict[str, Any]:
+    """One GET for current + hourly (next 24 h) + daily (7 days). Raises `requests` errors upward."""
+    resp = requests.get(
+        API,
+        params={
+            "latitude": loc["lat"],
+            "longitude": loc["lon"],
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                       "weather_code,wind_speed_10m",
+            "hourly": "temperature_2m,precipitation_probability,weather_code",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
+                     "precipitation_probability_max,sunrise,sunset",
+            "timezone": "auto",
+            "forecast_days": 7,
+        },
+        timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    cur = data.get("current") or {}
+    hourly = data.get("hourly") or {}
+    daily = data.get("daily") or []
+    now = str(cur.get("time") or "")
+    hours: list[dict[str, Any]] = []
+    times = hourly.get("time") or []
+    start = next((i for i, t in enumerate(times) if str(t) >= now[:13] + ":00"), 0)
+    for i in range(start, min(start + 24, len(times))):
+        hours.append({
+            "t": str(times[i]),
+            "temp": hourly.get("temperature_2m", [None] * len(times))[i],
+            "pop": hourly.get("precipitation_probability", [None] * len(times))[i],
+            "code": hourly.get("weather_code", [None] * len(times))[i],
+        })
+    days = []
+    d = data.get("daily") or {}
+    for i, day in enumerate(d.get("time") or []):
+        days.append({
+            "date": str(day),
+            "code": (d.get("weather_code") or [None])[i],
+            "hi": (d.get("temperature_2m_max") or [None])[i],
+            "lo": (d.get("temperature_2m_min") or [None])[i],
+            "pop": (d.get("precipitation_probability_max") or [None])[i],
+            "sunrise": (d.get("sunrise") or [None])[i],
+            "sunset": (d.get("sunset") or [None])[i],
+        })
+    return {
+        "location": loc,
+        "now": {
+            "time": now,
+            "temp": cur.get("temperature_2m"),
+            "apparent": cur.get("apparent_temperature"),
+            "humidity": cur.get("relative_humidity_2m"),
+            "wind": cur.get("wind_speed_10m"),
+            "code": cur.get("weather_code"),
+        },
+        "hours": hours,
+        "days": days,
+    }
