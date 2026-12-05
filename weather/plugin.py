@@ -2,14 +2,15 @@
 
 The plugin declares three of the host's faces and they all read the same config:
 
-* ``faces.routes`` — ``/api/weather`` (one location) and ``/api/weather/config``
-* ``faces.cli``    — ``yhub weather now | forecast | list | add | remove``
+* ``faces.routes`` — ``/api/weather`` (one location), ``/api/weather/config`` and
+  ``/api/weather/search`` + ``/api/weather/locations`` (the panel's "add a place" flow)
+* ``faces.cli``    — ``yhub weather now | forecast | search | list | add | remove``
 * ``presentation.tiles`` via ``TOOL_META["tiles"]`` — **one cell per location**, produced from
   ``weather.json`` at discovery time (this is the hook that lets a plugin declare N cells; a static
   list in ``plugin.json`` cannot)
 
 Rootless: open-meteo is free and needs no key, so there is nothing to configure before it works —
-``yhub weather add 北京 39.90 116.40`` is enough.
+``yhub weather add 北京`` is enough (the place is looked up; coordinates only pin a same-named one).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import json
 import pathlib
 import sys
 
-from yhub.plugin_api import ToolError, clip, err, ok, translator
+from yhub.plugin_api import ToolError, clip, err, lang as ui_lang, ok, translator
 
 _HERE = str(pathlib.Path(__file__).resolve().parent)
 if _HERE not in sys.path:
@@ -47,6 +48,37 @@ UNKNOWN_LABEL = t("wmo.unknown")
 
 def _label(code: object) -> str:
     return WMO_LABEL.get(code if isinstance(code, int) else -1, UNKNOWN_LABEL)
+
+
+def _geo_lang() -> str:
+    """open-meteo's own language code for place names (it answers ``上海`` for ``上海`` and ``Shanghai``)."""
+    return "zh" if ui_lang().lower().startswith("zh") else "en"
+
+
+def _places(query: str, count: int = 8) -> list[dict]:
+    """Geocode in the UI language, with one retry in the other one.
+
+    The gazetteer indexes names **per language**: ``上海`` is unknown to the English index and
+    ``Shanghai`` to the Chinese one, so a single-language lookup would tell a user "no such place"
+    about a city that is right there. A dead geocoder stays a message, never a traceback.
+    """
+    if not (query or "").strip():
+        return []
+    lang = _geo_lang()
+    try:
+        found = W.geocode(query, count=count, language=lang)
+        if found:
+            return found
+        return W.geocode(query, count=count, language="en" if lang == "zh" else "zh")
+    except Exception:  # noqa: BLE001
+        raise ToolError(t("err.geocode"), hint=t("err.geocode_hint"))
+
+
+def _field(payload: object, key: str):
+    """One field of a route body: FastAPI hands over a model, a direct call hands over a dict."""
+    if isinstance(payload, dict):
+        return payload.get(key)
+    return getattr(payload, key, None)
 
 
 # ---------------------------------------------------------------- declarations
@@ -133,15 +165,26 @@ def _fetch_tiles(specs: list[dict]) -> dict:
 
 
 def _pick(location: str | None) -> dict:
+    """The location to read: by id/name when configured, otherwise geocoded on the spot.
+
+    The fallback is what makes `yhub weather now 北京` work before anything is added — a read never
+    writes the config, so looking a city up cannot grow the wall by accident.
+    """
     cfg = W.load()
-    if not cfg["locations"]:
-        raise ToolError(t("status.none"), hint=t("err.config_hint"))
     if not location:
+        if not cfg["locations"]:
+            raise ToolError(t("status.none"), hint=t("err.config_hint"))
         return cfg["locations"][0]
     for loc in cfg["locations"]:
         if loc["id"] == location or loc["name"] == location:
             return loc
-    raise ToolError(t("err.unknown_location", id=location), hint=t("err.unknown_location_hint"))
+    found = _places(location, count=1)
+    if not found:
+        raise ToolError(t("err.unknown_location", id=location), hint=t("err.unknown_location_hint"))
+    try:
+        return W.make_location(found[0]["name"], found[0]["lat"], found[0]["lon"])
+    except (TypeError, ValueError):
+        raise ToolError(t("err.unknown_location", id=location), hint=t("err.unknown_location_hint"))
 
 
 def _config_get() -> dict:
@@ -151,21 +194,63 @@ def _config_get() -> dict:
 
 def _config_save(payload: dict | None = None) -> dict:
     """Accept `{unit, locations}`; a location is `{name, lat, lon}` (id is derived from the name)."""
-    payload = payload if isinstance(payload, dict) else {}
     cfg = W.load()
-    unit = payload.get("unit")
+    unit = _field(payload, "unit")
+    raw = _field(payload, "locations")
     if unit in ("c", "f"):
         cfg["unit"] = unit
-    raw = payload.get("locations")
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except ValueError:
             raise ToolError(t("err.config"), hint=t("err.config_hint"))
     if isinstance(raw, list):
-        cfg["locations"] = raw
-    saved = W.save(W.load() if raw is None and unit in ("c", "f") else cfg)
-    return {"ok": True, "config": W.load(), "path": str(W.config_path()), "saved": saved}
+        locations = []
+        for item in raw:
+            if not isinstance(item, dict):
+                raise ToolError(t("err.config"), hint=t("err.config_hint"))
+            try:
+                locations.append(W.make_location(item.get("name"), item.get("lat"), item.get("lon"),
+                                                 loc_id=item.get("id")))
+            except (TypeError, ValueError):
+                raise ToolError(t("err.config"), hint=t("err.config_hint"))
+        cfg["locations"] = locations
+    W.save(cfg)
+    return {"ok": True, "config": W.load(), "path": str(W.config_path())}
+
+
+def _search(q: str) -> dict:
+    """Place search for the panel's "add a location" box; an empty list is a normal answer."""
+    return {"ok": True, "query": q, "results": _places(q)}
+
+
+def _location_add(payload: dict | None = None) -> dict:
+    """Add one place: coordinates from a search result, or just a name this plugin geocodes itself."""
+    name = str(_field(payload, "name") or "").strip()
+    lat, lon = _field(payload, "lat"), _field(payload, "lon")
+    region = ""
+    if lat is None or lon is None:
+        if not name:
+            raise ToolError(t("err.config"), hint=t("err.config_hint"))
+        found = _places(name, count=1)
+        if not found:
+            raise ToolError(t("search.none", q=name), hint=t("search.hint"))
+        lat, lon, region = found[0]["lat"], found[0]["lon"], found[0]["region"]
+    try:
+        loc = W.make_location(name, lat, lon)
+    except (TypeError, ValueError):
+        raise ToolError(t("err.config"), hint=t("err.config_hint"))
+    cfg = W.save(W.add_location(W.load(), loc))
+    return {"ok": True, "location": loc, "region": region, "config": cfg,
+            "path": str(W.config_path())}
+
+
+def _location_remove(location: str) -> dict:
+    cfg, removed = W.drop_location(W.load(), location)
+    if not removed:
+        raise ToolError(t("err.unknown_location", id=location), hint=t("err.unknown_location_hint"))
+    return {"ok": True, "removed": location, "config": W.save(cfg),
+            "path": str(W.config_path())}
 
 
 def _forecast(location: str | None = None) -> dict:
@@ -234,24 +319,68 @@ def _cli_list() -> int:
     return 0
 
 
-def _cli_add(name: str, lat: str = "", lon: str = "") -> int:
-    if not lat or not lon:
-        raise ToolError(t("err.config"), hint="Usage: yhub weather add <name> <lat> <lon>")
-    cfg = W.load()
-    loc = {"id": W.slug(name)[:32], "name": name[:40],
-           "lat": round(float(lat), 4), "lon": round(float(lon), 4)}
-    cfg["locations"] = [x for x in cfg["locations"] if x["id"] != loc["id"]] + [loc]
-    W.save(cfg)
-    print(t("cli.added", name=loc["name"], id=loc["id"]))
+def _cli_search(q: str = "", json_out: bool = False) -> int:
+    q = str(q or "").strip()
+    if not q:
+        raise ToolError(t("cli.search_usage"))
+    found = _places(q)
+    if json_out:
+        print(json.dumps({"ok": True, "query": q, "results": found}, ensure_ascii=False, indent=2))
+        return 0
+    if not found:
+        raise ToolError(t("search.none", q=q), hint=t("search.hint"))
+    for item in found:
+        print(t("cli.search_line", name=item["name"].ljust(12), region=item["region"],
+                lat=item["lat"], lon=item["lon"]))
+    print(t("cli.search_tip", name=found[0]["name"]))
     return 0
 
 
-def _cli_remove(location: str) -> int:
-    cfg = W.load()
-    keep = [x for x in cfg["locations"] if x["id"] != location and x["name"] != location]
-    if len(keep) == len(cfg["locations"]):
+def _cli_add(name: str = "", lat: str = "", lon: str = "", json_out: bool = False) -> int:
+    """`add <name>` looks the place up; `add <name> <lat> <lon>` keeps coordinates as typed."""
+    name = str(name or "").strip()
+    # argparse hands back None for an omitted optional positional (`nargs="?"`), never the default
+    lat, lon = str(lat or "").strip(), str(lon or "").strip()
+    region, others = "", []
+    if not name:
+        raise ToolError(t("cli.add_usage"))
+    if not lat or not lon:
+        found = _places(name)
+        if not found:
+            raise ToolError(t("search.none", q=name), hint=t("search.hint"))
+        lat, lon, region = str(found[0]["lat"]), str(found[0]["lon"]), found[0]["region"]
+        # open-meteo lists near-duplicates (same place, same preview coordinates): one line each is enough
+        seen, others = {found[0]["region"]}, []
+        for item in found[1:]:
+            if item["region"] in seen:
+                continue
+            seen.add(item["region"])
+            others.append(item)
+        others = others[:3]
+    try:
+        loc = W.make_location(name, lat, lon)
+    except (TypeError, ValueError):
+        raise ToolError(t("err.config"), hint=t("cli.add_usage"))
+    W.save(W.add_location(W.load(), loc))
+    if json_out:
+        print(json.dumps({"ok": True, "location": loc, "region": region},
+                         ensure_ascii=False, indent=2))
+        return 0
+    if region:
+        print(t("cli.added_where", name=loc["name"], region=region, id=loc["id"]))
+    else:
+        print(t("cli.added", name=loc["name"], id=loc["id"]))
+    if others:
+        listing = "; ".join(f"{x['name']} ({x['region']})" if x["region"] else x["name"] for x in others)
+        print(t("cli.more_matches", list=listing))
+    return 0
+
+
+def _cli_remove(location: str = "") -> int:
+    location = str(location or "").strip()
+    cfg, removed = W.drop_location(W.load(), location)
+    if not removed:
         raise ToolError(t("err.unknown_location", id=location), hint=t("err.unknown_location_hint"))
-    cfg["locations"] = keep
     W.save(cfg)
     print(t("cli.removed", id=location))
     return 0

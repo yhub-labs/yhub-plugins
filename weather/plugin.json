@@ -7,7 +7,7 @@
   "keywords": "weather tianqi 天气 气温 预报 forecast 温度",
   "kind": "third-party",
   "trust": "full",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "min_yhub": "0.1.8",
   "enable": {
     "default": true
@@ -32,15 +32,77 @@
               {
                 "name": "unit",
                 "type": "str",
+                "required": false,
+                "default": "",
                 "help": "@param.unit"
               },
               {
                 "name": "locations",
-                "type": "str",
+                "type": "list[str]",
+                "required": false,
+                "default": null,
+                "nullable": true,
                 "help": "@param.locations"
               }
-            ],
-            "default": ""
+            ]
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/weather/search",
+        "handler": "_search",
+        "params": [
+          {
+            "name": "q",
+            "type": "str",
+            "help": "@param.q"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/weather/locations",
+        "handler": "_location_add",
+        "params": [
+          {
+            "name": "payload",
+            "in": "body",
+            "fields": [
+              {
+                "name": "name",
+                "type": "str",
+                "help": "@param.name"
+              },
+              {
+                "name": "lat",
+                "type": "float",
+                "required": false,
+                "default": null,
+                "nullable": true,
+                "help": "@param.lat"
+              },
+              {
+                "name": "lon",
+                "type": "float",
+                "required": false,
+                "default": null,
+                "nullable": true,
+                "help": "@param.lon"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/weather/locations",
+        "handler": "_location_remove",
+        "params": [
+          {
+            "name": "location",
+            "type": "str",
+            "help": "@param.location"
           }
         ]
       },
@@ -89,6 +151,21 @@
               "type": "str",
               "required": false,
               "help": "@param.location",
+              "default": "",
+              "positional": true,
+              "nargs": "?"
+            }
+          ]
+        },
+        {
+          "name": "search",
+          "help": "@cli.search",
+          "handler": "_cli_search",
+          "params": [
+            {
+              "name": "q",
+              "type": "str",
+              "help": "@param.q",
               "default": "",
               "positional": true,
               "nargs": "?"

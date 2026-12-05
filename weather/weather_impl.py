@@ -16,6 +16,8 @@ import requests
 
 CONFIG_NAME = "weather.json"
 API = "https://api.open-meteo.com/v1/forecast"
+#: Place search: same free open-meteo family, so "add a location" needs no coordinates typed by hand.
+GEO = "https://geocoding-api.open-meteo.com/v1/search"
 TIMEOUT = 8
 
 #: WMO weather interpretation codes → (locale key, emoji). One table for text, icon and the panel.
@@ -70,6 +72,24 @@ def slug(text: str, fallback: str = "x") -> str:
     return f"{fallback}-{digest}"  # same convention as the host (`x-<hash>`)
 
 
+def make_location(name: Any, lat: Any, lon: Any, *, loc_id: Any = None) -> dict[str, Any]:
+    """One validated location; raises ``ValueError`` when the coordinates are not usable numbers.
+
+    One constructor for every entry point (config file, HTTP body, CLI) so a place added from the panel
+    and one added from ``yhub weather add`` are the same shape and therefore the same wall cell.
+    """
+    lat_f, lon_f = float(lat), float(lon)
+    if not (-90 <= lat_f <= 90) or not (-180 <= lon_f <= 180):
+        raise ValueError(f"coordinates out of range: {lat_f}, {lon_f}")
+    clean = str(name or "").strip() or f"{lat_f:.2f},{lon_f:.2f}"
+    return {
+        "id": slug(str(loc_id or clean))[:32],
+        "name": clean[:40],
+        "lat": round(lat_f, 4),
+        "lon": round(lon_f, 4),
+    }
+
+
 def load() -> dict[str, Any]:
     path = config_path()
     if not path.exists():
@@ -84,17 +104,29 @@ def load() -> dict[str, Any]:
         if not isinstance(item, dict):
             continue
         try:
-            lat, lon = float(item["lat"]), float(item["lon"])
+            locations.append(make_location(item.get("name"), item["lat"], item["lon"],
+                                           loc_id=item.get("id")))
         except (KeyError, TypeError, ValueError):
             continue
-        name = str(item.get("name") or f"{lat:.2f},{lon:.2f}")[:40]
-        locations.append({
-            "id": slug(str(item.get("id") or name))[:32],
-            "name": name,
-            "lat": round(lat, 4),
-            "lon": round(lon, 4),
-        })
     return {"unit": unit, "locations": locations}
+
+
+def add_location(cfg: dict[str, Any], loc: dict[str, Any]) -> dict[str, Any]:
+    """Add ``loc``, or replace the location it shares an id with (in place, order kept)."""
+    locations = list(cfg.get("locations") or [])
+    for i, existing in enumerate(locations):
+        if existing["id"] == loc["id"]:
+            locations[i] = loc
+            break
+    else:
+        locations.append(loc)
+    return {**cfg, "locations": locations}
+
+
+def drop_location(cfg: dict[str, Any], key: str) -> tuple[dict[str, Any], bool]:
+    """Remove by id or by display name; the flag says whether anything was removed."""
+    kept = [x for x in cfg.get("locations") or [] if key not in (x["id"], x["name"])]
+    return {**cfg, "locations": kept}, len(kept) != len((cfg.get("locations") or []))
 
 
 def save(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -122,6 +154,38 @@ def wmo_text(code: Any) -> str:
 
 def wmo_emoji(code: Any) -> str:
     return WMO.get(int(code) if isinstance(code, (int, float)) else -1, ("wmo.unknown", "🌡️"))[1]
+
+
+def geocode(query: str, *, count: int = 8, language: str = "en") -> list[dict[str, Any]]:
+    """Search places by name: ``[{name, region, lat, lon}]``, best match first.
+
+    ``language`` decides the names open-meteo returns (``"zh"`` answers ``上海`` for both ``上海`` and
+    ``Shanghai``), so the caller passes the UI language. Raises ``requests`` errors upward — the caller
+    turns them into its own message.
+    """
+    text = (query or "").strip()
+    if not text:
+        return []
+    resp = requests.get(
+        GEO,
+        params={"name": text, "count": max(1, min(int(count), 20)),
+                "language": language or "en", "format": "json"},
+        timeout=TIMEOUT,
+    )
+    resp.raise_for_status()
+    found = []
+    for item in resp.json().get("results") or []:
+        try:
+            lat, lon = float(item["latitude"]), float(item["longitude"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        region = ", ".join(str(x) for x in (item.get("admin1"), item.get("country")) if x)
+        found.append({"name": name[:40], "region": region[:60],
+                      "lat": round(lat, 4), "lon": round(lon, 4)})
+    return found
 
 
 def fetch(loc: dict[str, Any]) -> dict[str, Any]:
