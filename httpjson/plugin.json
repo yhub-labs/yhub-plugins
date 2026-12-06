@@ -1,0 +1,139 @@
+{
+  "schema": 2,
+  "id": "httpjson",
+  "name": "@name",
+  "icon": "globe",
+  "description": "@description",
+  "keywords": "http json api 卡片 接口 数据 行情 监控 webhook rest",
+  "kind": "third-party",
+  "trust": "full",
+  "version": "0.1.0",
+  "min_yhub": "0.1.8",
+  "enable": {
+    "default": true
+  },
+  "faces": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/api/httpjson/config",
+        "handler": "_config_get",
+        "params": []
+      },
+      {
+        "method": "POST",
+        "path": "/api/httpjson/config",
+        "handler": "_config_save",
+        "params": [
+          {
+            "name": "payload",
+            "in": "body",
+            "fields": [
+              {
+                "name": "cards",
+                "type": "list[str]",
+                "help": "@param.cards"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/httpjson/preview",
+        "handler": "_preview"
+      }
+    ],
+    "cli": {
+      "command": "httpjson",
+      "help": "@cli.help",
+      "subcommands": [
+        {
+          "name": "list",
+          "help": "@cli.list",
+          "handler": "_cli_list"
+        },
+        {
+          "name": "add",
+          "help": "@cli.add",
+          "handler": "_cli_add",
+          "params": [
+            {
+              "name": "title",
+              "type": "str",
+              "positional": true,
+              "help": "@param.title"
+            },
+            {
+              "name": "url",
+              "type": "str",
+              "positional": true,
+              "help": "@param.url"
+            },
+            {
+              "name": "path",
+              "type": "str",
+              "help": "@param.path",
+              "default": ""
+            },
+            {
+              "name": "value",
+              "type": "str",
+              "help": "@param.value",
+              "default": ""
+            }
+          ]
+        },
+        {
+          "name": "test",
+          "help": "@cli.test",
+          "handler": "_cli_test",
+          "params": [
+            {
+              "name": "card",
+              "type": "str",
+              "positional": true,
+              "help": "@param.card"
+            }
+          ]
+        },
+        {
+          "name": "preview",
+          "help": "@cli.preview",
+          "handler": "_cli_preview",
+          "params": [
+            {
+              "name": "url",
+              "type": "str",
+              "positional": true,
+              "help": "@param.url"
+            },
+            {
+              "name": "path",
+              "type": "str",
+              "help": "@param.path",
+              "default": ""
+            }
+          ]
+        },
+        {
+          "name": "remove",
+          "help": "@cli.remove",
+          "handler": "_cli_remove",
+          "params": [
+            {
+              "name": "card",
+              "type": "str",
+              "positional": true,
+              "help": "@param.card"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "launcher": true,
+    "panel": "panel/index.html"
+  }
+}

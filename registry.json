@@ -2,6 +2,18 @@
   "schema": 1,
   "plugins": [
     {
+      "id": "httpjson",
+      "name": "JSON Cards",
+      "name_zh": "JSON 卡片",
+      "description": "Any JSON API as a wall card: URL + JSON path + templates, no code",
+      "description_zh": "任意 JSON 接口变成墙面卡片：URL + 路径 + 模板，不写代码",
+      "repo": "yhub-labs/yhub-plugins",
+      "subdir": "httpjson",
+      "version": "0.1.0",
+      "min_yhub": "0.1.8",
+      "ref": "httpjson-v0.1.0"
+    },
+    {
       "id": "memos",
       "name": "Memos",
       "name_zh": "Memos",
@@ -14,18 +26,6 @@
       "ref": "memos-v0.1.4"
     },
     {
-      "id": "zdic",
-      "name": "Zdic",
-      "name_zh": "汉典",
-      "description": "Pronunciation, radicals, stroke counts and definitions for Chinese characters and words",
-      "description_zh": "查字词读音、部首笔画与释义",
-      "repo": "yhub-labs/yhub-plugins",
-      "subdir": "zdic",
-      "version": "0.1.3",
-      "min_yhub": "0.1.2",
-      "ref": "zdic-v0.1.3"
-    },
-    {
       "id": "weather",
       "name": "Weather",
       "name_zh": "天气",
@@ -36,6 +36,18 @@
       "version": "0.2.2",
       "min_yhub": "0.1.8",
       "ref": "weather-v0.2.2"
+    },
+    {
+      "id": "zdic",
+      "name": "Zdic",
+      "name_zh": "汉典",
+      "description": "Pronunciation, radicals, stroke counts and definitions for Chinese characters and words",
+      "description_zh": "查字词读音、部首笔画与释义",
+      "repo": "yhub-labs/yhub-plugins",
+      "subdir": "zdic",
+      "version": "0.1.3",
+      "min_yhub": "0.1.2",
+      "ref": "zdic-v0.1.3"
     }
   ]
 }
