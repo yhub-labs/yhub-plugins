@@ -45,5 +45,17 @@
   "cli.field_line": "  {path}  {sample}",
   "cli.preview_more": "  … {count} more",
   "err.dup": "Two cards share the id {id}",
-  "err.dup_hint": "Change one of the titles, or delete one of the cards"
+  "err.dup_hint": "Change one of the titles, or delete one of the cards",
+  "param.env_name": "variable name in the config root's .env, e.g. API_TOKEN",
+  "param.env_value": "the secret itself — written, never echoed back",
+  "err.env_name": "Not a valid variable name: {name}",
+  "err.env_name_hint": "Letters, digits and underscore, not starting with a digit — e.g. API_TOKEN",
+  "err.env_value": "That value cannot be stored",
+  "err.env_value_hint": "One line of text, not empty; quotes around it are stripped",
+  "err.env_missing": "No such variable: {name}",
+  "err.env_missing_hint": "Run `yhub httpjson env` or open the panel to see the names that exist",
+  "cli.env": "List the .env variable names a card can use (never the values)",
+  "cli.env_none": "No variable yet in {path} — add one from the panel",
+  "cli.env_head": "{path} → {count} variable(s)",
+  "cli.env_line": "  {name}"
 }

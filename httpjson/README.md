@@ -9,6 +9,7 @@ yhub httpjson preview "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT
 yhub httpjson add BTC "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT" \
     --value '{lastPrice:,.0f} USD ({priceChangePercent:+.2f}%)'
 yhub httpjson test btc
+yhub httpjson env                                            # variable names a card can use
 yhub httpjson list && yhub httpjson remove btc
 ```
 
@@ -40,12 +41,32 @@ USD rates), a card list, the editor, and the field browser on the right.
 | `value` | the main line (a text card) |
 | `blocks` | 1–6 `{label, value, tone?}` metrics; **with blocks the card renders as the compact metric card** |
 | `detail` | up to 5 note lines |
+| `headers` | extra request headers, e.g. `{"Authorization": "Bearer ${API_TOKEN}"}` |
 | `span` / `zone` / `refresh` / `stale_after` | wall placement and polling |
 
 Templates are Python format strings over the **whole document**: `{a.b[0].c}` reads a field,
 `{price:,.0f}` formats it (`{price:+.2f}%`, `{n:,}` …), `{.}` is the node `path` selected, and a
 missing field renders as nothing (the panel lists it, so a typo is visible, not fatal). Numbers that
 arrive as strings (`"44364.64"`) are still formatted as numbers.
+
+## Secrets: headers and `.env`
+
+A card that needs a token keeps the token **out of the card**: write it to the config root's `.env`
+once and reference it as `${NAME}` in the URL or a header. The panel has a Variables panel for exactly
+that — add a name and a value, then click the name to insert `${NAME}` into whichever field you were
+editing; a card that references a name `.env` does not define says so before the fetch fails.
+
+Values are **written, never read back**: `GET /api/httpjson/env` answers names only, a value never
+appears in a response, a log line or a cell, and `detail`/error text always drops the query string
+(a `?token=` in a URL never ends up on screen). The file is the host's own secret store — the same one
+`services` and `links` expand `${NAME}` from — so anything already in it is listed and reusable.
+
+```bash
+yhub httpjson env            # names only, never values
+```
+
+Editing keeps every other line of `.env` intact (comments included), writes atomically and preserves
+the file's permissions. A new file is created `0600`.
 
 ## Two worked examples
 
@@ -95,8 +116,8 @@ the same way — the third one rate-limits unauthenticated traffic, so it is a p
 | Face | What it exposes |
 | --- | --- |
 | `TOOL_META["tiles"]` | **one wall cell per card**, produced from `httpjson.json` on every discovery pass |
-| `faces.cli` | `yhub httpjson list \| add \| test \| preview \| remove` |
-| `faces.routes` | `GET\|POST /api/httpjson/config`, `POST /api/httpjson/preview` |
+| `faces.cli` | `yhub httpjson list \| env \| add \| test \| preview \| remove` |
+| `faces.routes` | `GET\|POST /api/httpjson/config`, `POST /api/httpjson/preview`, `GET\|POST\|DELETE /api/httpjson/env` |
 | `presentation.panel` | `panel/index.html` at `/api/plugins/httpjson/panel` |
 
 `POST /api/httpjson/preview` is what makes the builder cheap: it fetches the unsaved card and answers

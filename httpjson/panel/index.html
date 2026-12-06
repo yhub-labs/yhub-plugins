@@ -103,6 +103,21 @@
   .blockrow { display: grid; grid-template-columns: 90px minmax(0, 1fr) 88px 28px; gap: 6px; align-items: center; }
   @media (max-width: 620px) { .blockrow { grid-template-columns: 76px minmax(0, 1fr) 28px; } .blockrow .tone { grid-column: 1 / 3; } }
   .editor .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .hdrrow { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+  @media (max-width: 620px) {
+    .hdrrow { grid-template-columns: minmax(0, 1fr) 28px; }
+    .hdrrow [data-hk="name"], .hdrrow [data-hk="value"] { grid-column: 1 / 2; }
+    .hdrrow button { grid-column: 2 / 3; grid-row: 1 / 3; }
+  }
+  .envadd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 34px; gap: 6px; margin-top: 10px; }
+  .envadd button { padding: 6px 0; }
+  .envrow { display: flex; align-items: center; gap: 6px; width: 100%; }
+  .envrow .nm { font-family: var(--mono); font-size: 12px; }
+  .envrow .mask { color: var(--dim); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; }
+  .envchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); border-radius: 9px; padding: 4px 6px 4px 9px; }
+  .envchip:hover { border-color: var(--accent); }
+  .envchip .ins { cursor: pointer; font-family: var(--mono); font-size: 11.5px; }
+  .envchip .ins:hover { color: var(--accent); }
   .errorbox { border: 1px solid color-mix(in srgb, var(--alert) 55%, var(--line)); background: color-mix(in srgb, var(--alert) 10%, transparent); border-radius: 10px; padding: 9px 12px; margin-bottom: 12px; }
   .errorbox b { display: block; font-weight: 600; }
   .warnbox { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 12.5px; }
@@ -190,6 +205,11 @@
         <div class="hint" id="urlHint"></div>
       </div>
 
+      <div class="sep"><span id="headersTitle">Headers</span></div>
+      <div class="warnbox" id="envWarn" hidden></div>
+      <div class="blocks" id="headers"></div>
+      <div class="actions" style="margin-top:8px"><button id="addHeader" class="ghost" type="button">＋</button></div>
+
       <div class="row">
         <div class="field"><label for="f-path">Path</label><input id="f-path" data-k="path" placeholder="a.b[0].c" spellcheck="false"></div>
         <div class="field"><label for="f-value">Value</label><input id="f-value" data-k="value" placeholder="{.:,.2f}" spellcheck="false"></div>
@@ -197,12 +217,13 @@
       <div class="hint" id="tplHint" style="margin:-6px 0 12px"></div>
 
       <div class="sep"><span id="blocksTitle">Metrics</span></div>
+      <div class="muted" id="blocksHint" style="margin-bottom:6px"></div>
       <div class="blocks" id="blocks"></div>
       <div class="actions"><button id="addBlock" class="ghost" type="button">＋</button></div>
 
       <div class="sep"><span id="detailTitle">Notes</span></div>
       <div class="field">
-        <textarea id="f-detail" spellcheck="false" placeholder="{weatherDesc[0].value} · {windspeedKmph} km/h"></textarea>
+        <textarea id="f-detail" spellcheck="false" placeholder="{a.b[0].c} · {price:,.0f}"></textarea>
         <div class="hint" id="detailHint"></div>
       </div>
 
@@ -228,6 +249,17 @@
         <pre id="raw"></pre>
       </details>
     </div>
+    <div class="panel">
+      <div class="sep" style="margin-top:0"><span id="envTitle">Variables</span></div>
+      <div class="muted" id="envHint"></div>
+      <div class="fieldlist" id="envList" style="margin-top:8px"></div>
+      <div class="envadd">
+        <input id="envName" placeholder="API_TOKEN" spellcheck="false" autocomplete="off">
+        <input id="envValue" type="password" placeholder="value" autocomplete="new-password">
+        <button id="envSave" class="primary" type="button" title="+">+</button>
+      </div>
+      <div class="muted" id="envNote" style="margin-top:6px"></div>
+    </div>
   </aside>
 </div>
 
@@ -237,8 +269,15 @@ const STRINGS = {
     title: 'JSON Cards', save: 'Save', saved: 'saved', dirty: 'unsaved', add: 'New card',
     rail: 'Cards', cards: '{n} card(s)', noCards: 'No card yet. Start from one of these:',
     titleF: 'Title', spanF: 'Span', refreshF: 'Refresh (s)', zoneF: 'Zone',
+    headersF: 'Headers', addHeader: 'Add header', headerName: 'name', headerValue: 'value or ${NAME}',
+    headerHint: 'Sent with every fetch. ${NAME} is expanded from the config root .env at request time.',
+    envF: 'Variables', envHint: 'Written to the config root .env — the same file other tools read. Values are stored, never shown.',
+    envNone: 'No variable yet', envMissing: 'Not in .env: {list}',
+    envSaved: '{name} saved', envDeleted: '{name} removed', envInvalid: 'Name and value are required',
+    envNote: 'Insert a name into the focused field with ${NAME}.',
     urlF: 'URL', urlHint: 'GET, and it must answer JSON. ${NAME} is read from the config root .env — never paste a token here.',
     pathF: 'Path', valueF: 'Value', blocksF: 'Metrics', notesF: 'Notes',
+    blocksHint: 'Each metric is a label plus a template. With metrics the card renders as the compact metric card; without them the value line is the card.',
     tplHint: 'Templates: {a.b[0].c} reads a field, {price:,.0f} formats it, {.} is the focused node.',
     notesHint: 'One line per note.',
     duplicate: 'Duplicate', remove: 'Delete', preview: 'Preview', fields: 'Fields', raw: 'JSON behind this card',
@@ -257,8 +296,15 @@ const STRINGS = {
     title: 'JSON 卡片', save: '保存', saved: '已保存', dirty: '未保存', add: '新建卡片',
     rail: '卡片', cards: '{n} 张卡片', noCards: '还没有卡片，从这几个开始：',
     titleF: '标题', spanF: '跨度', refreshF: '刷新（秒）', zoneF: '区域',
+    headersF: '请求头', addHeader: '加请求头', headerName: '名字', headerValue: '值或 ${NAME}',
+    headerHint: '每次抓取都会带上。${NAME} 在请求时从配置根的 .env 展开。',
+    envF: '变量', envHint: '写进配置根的 .env —— 其他工具读的是同一个文件。只存值，不回显。',
+    envNone: '还没有变量', envMissing: '.env 里没有：{list}',
+    envSaved: '已保存 {name}', envDeleted: '已删除 {name}', envInvalid: '名字和值都要填',
+    envNote: '点名字把 ${NAME} 插到当前聚焦的输入框。',
     urlF: '接口地址', urlHint: 'GET 请求，必须返回 JSON。${NAME} 会从配置根的 .env 读取 —— 别把 token 直接粘在这里。',
     pathF: '路径', valueF: '主文案', blocksF: '指标', notesF: '备注',
+    blocksHint: '每个指标是「标签 + 模板」。有指标时卡片渲染成宿主的紧凑指标卡；没有指标就显示主文案。',
     tplHint: '模板：{a.b[0].c} 取字段，{price:,.0f} 格式化，{.} 是聚焦节点。',
     notesHint: '一行一条备注。',
     duplicate: '复制', remove: '删除', preview: '预览', fields: '字段', raw: '这张卡背后的 JSON',
@@ -289,6 +335,7 @@ let previewData = null;
 let lastField = null;
 let timer = null;
 let previewSeq = 0;
+let envVars = [];
 
 const PRESETS = [
   {
@@ -375,6 +422,15 @@ function paint() {
   $('refresh').textContent = t('preview');
   $('fieldsTitle').textContent = t('fields');
   $('presetTitle').textContent = t('presetsTitle');
+  $('headersTitle').textContent = t('headersF');
+  $('envTitle').textContent = t('envF');
+  $('envHint').textContent = t('envHint');
+  $('envNote').textContent = t('envNote');
+  $('addHeader').textContent = '＋';
+  $('addHeader').title = t('addHeader');
+  $('envSave').title = t('addHeader');
+  $('envName').placeholder = 'API_TOKEN';
+  renderEnv();
   document.querySelector('.layout').classList.toggle('empty', cards.length === 0);
   $('rawTitle').textContent = t('raw');
   $('filter').placeholder = t('filter');
@@ -439,12 +495,16 @@ function renderEditor() {
   $('f-path').value = card.path || '';
   $('f-value').value = card.value || '';
   $('f-detail').value = (card.detail || []).join('\n');
+  $('blocksHint').textContent = t('blocksHint');
   renderBlocks();
+  renderHeaders();
+  renderEnvWarn();
 }
 
 function renderBlocks() {
   const card = current();
   if (!card) return;
+  $('blocksHint').hidden = (card.blocks || []).length > 0;
   $('blocks').innerHTML = (card.blocks || []).map((block, i) => `
     <div class="blockrow" data-b="${i}">
       <input data-bk="label" value="${esc(block.label || '')}" placeholder="USD" spellcheck="false">
@@ -459,10 +519,60 @@ function renderBlocks() {
     </div>`).join('');
 }
 
+function renderHeaders() {
+  const card = current();
+  if (!card) return;
+  const headers = card.headers || {};
+  $('headers').innerHTML = Object.keys(headers).map((name, i) => `
+    <div class="hdrrow" data-h="${i}">
+      <input data-hk="name" value="${esc(name)}" placeholder="${esc(t('headerName'))}" spellcheck="false">
+      <input data-hk="value" value="${esc(headers[name])}" placeholder="${esc(t('headerValue'))}" spellcheck="false">
+      <button class="icon" type="button" data-hdel="${i}" aria-label="${esc(t('remove'))}">✕</button>
+    </div>`).join('');
+  if (!Object.keys(headers).length) $('headers').innerHTML = `<div class="muted">${esc(t('headerHint'))}</div>`;
+}
+
+/** `${NAME}` in the URL or a header that .env does not define: say so before the fetch fails. */
+function renderEnvWarn() {
+  const card = current();
+  const missing = new Set();
+  if (card) {
+    const text = [card.url || '', ...Object.values(card.headers || {})].join(' ');
+    for (const match of text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) {
+      if (!envVars.includes(match[1])) missing.add(match[1]);
+    }
+  }
+  $('envWarn').hidden = missing.size === 0;
+  if (missing.size) $('envWarn').textContent = t('envMissing', { list: [...missing].join(', ') });
+}
+
+function renderEnv() {
+  $('envList').innerHTML = envVars.length
+    ? envVars.map((name) => `
+        <span class="envchip">
+          <span class="ins" data-env="${esc(name)}" title="${esc(t('envNote'))}">${esc(name)}</span>
+          <span class="mask">••••</span>
+          <button class="icon" type="button" data-envdel="${esc(name)}" aria-label="${esc(t('remove'))}">✕</button>
+        </span>`).join('')
+    : `<span class="muted">${esc(t('envNone'))}</span>`;
+  renderEnvWarn();
+}
+
+async function loadEnv() {
+  try {
+    const body = await api('/api/httpjson/env');
+    envVars = body.vars || [];
+  } catch {
+    envVars = [];
+  }
+  renderEnv();
+}
+
 function touch() {
   dirty = true;
   paintSave();
   renderList();
+  renderEnvWarn();
   schedulePreview();
 }
 
@@ -590,7 +700,7 @@ function removeCard(i) {
 /* ------------------------------------------------------------------ wiring */
 
 document.addEventListener('focusin', (e) => {
-  if (e.target.matches('input[data-k], input[data-bk], textarea')) lastField = e.target;
+  if (e.target.matches('input[data-k], input[data-bk], input[data-hk], textarea')) lastField = e.target;
 });
 
 $('f-title').addEventListener('input', (e) => { if (current()) { current().title = e.target.value; touch(); } });
@@ -636,6 +746,80 @@ $('addBlock').addEventListener('click', () => {
   touch();
 });
 
+$('headers').addEventListener('input', (e) => {
+  const row = e.target.closest('[data-h]');
+  if (!row || !current()) return;
+  const card = current();
+  const rows = [...$('headers').querySelectorAll('[data-h]')];
+  const names = rows.map((el) => el.querySelector('[data-hk="name"]').value.trim());
+  const values = rows.map((el) => el.querySelector('[data-hk="value"]').value);
+  card.headers = {};
+  names.forEach((name, i) => { if (name) card.headers[name] = values[i]; });
+  touch();
+});
+$('headers').addEventListener('click', (e) => {
+  const del = e.target.closest('[data-hdel]');
+  if (!del || !current()) return;
+  const card = current();
+  const names = [...$('headers').querySelectorAll('[data-hk="name"]')].map((el) => el.value.trim());
+  delete card.headers[names[Number(del.dataset.hdel)]];
+  renderHeaders();
+  touch();
+});
+$('addHeader').addEventListener('click', () => {
+  if (!current()) return;
+  const card = current();
+  card.headers = card.headers || {};
+  let name = 'Authorization';
+  for (let n = 2; name in card.headers; n += 1) name = `Header-${n}`;
+  card.headers[name] = '${API_TOKEN}';
+  renderHeaders();
+  touch();
+  const rows = $('headers').querySelectorAll('[data-hk="name"]');
+  const input = rows[rows.length - 1];
+  if (input) { input.focus(); input.select(); }
+});
+
+$('envSave').addEventListener('click', async () => {
+  const name = $('envName').value.trim();
+  const value = $('envValue').value;
+  if (!name || !value) { $('envNote').textContent = t('envInvalid'); return; }
+  try {
+    const body = await postJSON('/api/httpjson/env', { name, value });
+    envVars = body.vars || [];
+    $('envValue').value = '';
+    $('envName').value = '';
+    $('envNote').textContent = t('envSaved', { name: body.name });
+    renderEnv();
+    runPreview();
+  } catch (error) {
+    $('envNote').textContent = `${error.message}${error.hint ? ` — ${error.hint}` : ''}`;
+  }
+});
+$('envName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('envValue').focus(); } });
+$('envValue').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('envSave').click(); } });
+
+$('envList').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-envdel]');
+  if (del) {
+    try {
+      const body = await api(`/api/httpjson/env?name=${encodeURIComponent(del.dataset.envdel)}`, { method: 'DELETE' });
+      envVars = body.vars || [];
+      $('envNote').textContent = t('envDeleted', { name: del.dataset.envdel });
+      renderEnv();
+      runPreview();
+    } catch (error) {
+      $('envNote').textContent = `${error.message}${error.hint ? ` — ${error.hint}` : ''}`;
+    }
+    return;
+  }
+  const insert = e.target.closest('[data-env]');
+  if (!insert) return;
+  insertSnippet(`\${${insert.dataset.env}}`);
+});
+
+/* ------------------------------------------------------------------ wiring */
+
 $('list').addEventListener('click', (e) => {
   const del = e.target.closest('[data-del]');
   if (del) { removeCard(Number(del.dataset.del)); return; }
@@ -672,10 +856,7 @@ $('refresh').addEventListener('click', runPreview);
 $('save').addEventListener('click', save);
 $('filter').addEventListener('input', () => renderFields(previewData ? previewData.fields : []));
 
-$('fields').addEventListener('click', (e) => {
-  const chip = e.target.closest('[data-path]');
-  if (!chip) return;
-  const snippet = `{${chip.dataset.path}}`;
+function insertSnippet(snippet) {
   const target = (lastField && lastField.isConnected) ? lastField : $('f-value');
   const start = target.selectionStart ?? target.value.length;
   const end = target.selectionEnd ?? target.value.length;
@@ -683,6 +864,11 @@ $('fields').addEventListener('click', (e) => {
   target.dispatchEvent(new Event('input', { bubbles: true }));
   target.focus();
   target.setSelectionRange(start + snippet.length, start + snippet.length);
+}
+
+$('fields').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-path]');
+  if (chip) insertSnippet(`{${chip.dataset.path}}`);
 });
 
 /* ------------------------------------------------------------------ boot */
@@ -713,6 +899,7 @@ window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault()
   }
   index = cards.length ? 0 : -1;
   paint();
+  await loadEnv();
   if (current()) runPreview();
 })();
 </script>

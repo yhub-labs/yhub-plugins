@@ -46,6 +46,13 @@ W = _load_impl("httpjson_impl")
 t = translator("httpjson")
 
 
+def _field(payload: object, key: str):
+    """One field of a route body: FastAPI hands over a model, a direct call hands over a dict."""
+    if isinstance(payload, dict):
+        return payload.get(key)
+    return getattr(payload, key, None)
+
+
 def _explain(exc: W.CardError) -> tuple[str, str]:
     """A CardError code → the two lines a cell (or the panel) shows. Codes are stable, text is not."""
     if exc.code == "path":
@@ -58,6 +65,10 @@ def _explain(exc: W.CardError) -> tuple[str, str]:
         return t("err.large", size=exc.detail), t("err.large_hint")
     if exc.code == "empty":
         return t("err.empty"), t("err.empty_hint")
+    if exc.code == "env_name":
+        return t("err.env_name", name=clip(exc.detail, 40)), t("err.env_name_hint")
+    if exc.code == "env_value":
+        return t("err.env_value"), t("err.env_value_hint")
     if exc.code == "dup":
         return t("err.dup", id=exc.detail), t("err.dup_hint")
     if exc.code == "url":
@@ -188,7 +199,51 @@ async def _preview(request: Request):
                         hint=t("err.fetch_hint"))
 
 
+def _env_get() -> dict:
+    """The variable names, never the values: the panel only needs to know what exists."""
+    return {"ok": True, "path": str(W.env_path()), "vars": W.env_names()}
+
+
+def _env_set(payload: dict | None = None) -> dict:
+    name = _field(payload, "name")
+    value = _field(payload, "value")
+    try:
+        created = W.env_set(name, value)
+    except W.CardError as exc:
+        raise _fail(exc)
+    return {"ok": True, "name": str(name or "").strip(), "created": created,
+            "vars": W.env_names(), "path": str(W.env_path())}
+
+
+def _env_unset(name: str) -> dict:
+    try:
+        removed = W.env_unset(name)
+    except W.CardError as exc:
+        raise _fail(exc)
+    if not removed:
+        raise ToolError(t("err.env_missing", name=str(name or "").strip()),
+                        hint=t("err.env_missing_hint"))
+    return {"ok": True, "removed": str(name or "").strip(), "vars": W.env_names(),
+            "path": str(W.env_path())}
+
+
 # ---------------------------------------------------------------- CLI
+
+
+def _cli_env(json_out: bool = False) -> int:
+    """List the variable **names** (never values): what a card's `${NAME}` can resolve to."""
+    names = W.env_names()
+    if json_out:
+        print(json.dumps({"ok": True, "path": str(W.env_path()), "vars": names},
+                         ensure_ascii=False, indent=2))
+        return 0
+    if not names:
+        print(t("cli.env_none", path=str(W.env_path())))
+        return 0
+    print(t("cli.env_head", path=str(W.env_path()), count=len(names)))
+    for name in names:
+        print(t("cli.env_line", name=name))
+    return 0
 
 
 def _cli_list() -> int:

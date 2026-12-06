@@ -7,7 +7,7 @@
   "keywords": "http json api 卡片 接口 数据 行情 监控 webhook rest",
   "kind": "third-party",
   "trust": "full",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "min_yhub": "0.1.8",
   "enable": {
     "default": true
@@ -39,6 +39,47 @@
         ]
       },
       {
+        "method": "GET",
+        "path": "/api/httpjson/env",
+        "handler": "_env_get",
+        "params": []
+      },
+      {
+        "method": "POST",
+        "path": "/api/httpjson/env",
+        "handler": "_env_set",
+        "params": [
+          {
+            "name": "payload",
+            "in": "body",
+            "fields": [
+              {
+                "name": "name",
+                "type": "str",
+                "help": "@param.env_name"
+              },
+              {
+                "name": "value",
+                "type": "str",
+                "help": "@param.env_value"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/httpjson/env",
+        "handler": "_env_unset",
+        "params": [
+          {
+            "name": "name",
+            "type": "str",
+            "help": "@param.env_name"
+          }
+        ]
+      },
+      {
         "method": "POST",
         "path": "/api/httpjson/preview",
         "handler": "_preview"
@@ -52,6 +93,11 @@
           "name": "list",
           "help": "@cli.list",
           "handler": "_cli_list"
+        },
+        {
+          "name": "env",
+          "help": "@cli.env",
+          "handler": "_cli_env"
         },
         {
           "name": "add",

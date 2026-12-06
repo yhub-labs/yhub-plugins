@@ -45,5 +45,17 @@
   "cli.field_line": "  {path}  {sample}",
   "cli.preview_more": "  … 还有 {count} 个",
   "err.dup": "两张卡片用了同一个 id：{id}",
-  "err.dup_hint": "改一下其中一张的标题，或删掉一张"
+  "err.dup_hint": "改一下其中一张的标题，或删掉一张",
+  "param.env_name": "配置根 .env 里的变量名，如 API_TOKEN",
+  "param.env_value": "密钥本身 —— 只写入，不会回显",
+  "err.env_name": "变量名不合法：{name}",
+  "err.env_name_hint": "字母、数字、下划线，不能以数字开头 —— 例如 API_TOKEN",
+  "err.env_value": "这个值存不了",
+  "err.env_value_hint": "一行文本、不能为空；两端的引号会被去掉",
+  "err.env_missing": "没有这个变量：{name}",
+  "err.env_missing_hint": "跑 `yhub httpjson env`，或打开面板看已有的变量名",
+  "cli.env": "列出卡片能用的 .env 变量名（不显示值）",
+  "cli.env_none": "{path} 里还没有变量 —— 在面板里加一个",
+  "cli.env_head": "{path} → {count} 个变量",
+  "cli.env_line": "  {name}"
 }

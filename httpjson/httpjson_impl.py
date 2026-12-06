@@ -82,6 +82,91 @@ def slug(text: str, fallback: str = "card") -> str:
     return f"{fallback}-{digest}"
 
 
+ENV_NAME = ".env"
+ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def env_path() -> pathlib.Path:
+    """The host's secret store — the same file ``services``/``links`` read ``${NAME}`` from."""
+    return config_dir() / ENV_NAME
+
+
+def _env_lines() -> list[str]:
+    try:
+        return env_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def _env_key(line: str) -> str:
+    text = line.strip()
+    if not text or text.startswith("#") or "=" not in text:
+        return ""
+    return text.partition("=")[0].strip()
+
+
+def env_names() -> list[str]:
+    """The variable **names** only. Values never leave this process — not to the panel, not to a log."""
+    names: list[str] = []
+    for line in _env_lines():
+        key = _env_key(line)
+        if key and key not in names:
+            names.append(key)
+    return names
+
+
+def _write_env(lines: list[str]) -> None:
+    """Rewrite the file atomically, keeping every other line (comments included) exactly as it was."""
+    path = env_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o600
+    tmp = path.parent / (ENV_NAME + ".tmp")
+    tmp.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    os.chmod(tmp, mode or 0o600)
+    os.replace(tmp, path)
+
+
+def env_set(name: Any, value: Any) -> bool:
+    """Set or replace one variable; returns ``True`` when it was new.
+
+    A value is written, never echoed: the caller gets a name back, not the secret. ``ValueError``
+    codes come back as :class:`CardError` so the panel can say what is wrong with the name or value.
+    """
+    key = _text(name)
+    if not ENV_KEY.match(key):
+        raise CardError("env_name", key)
+    text = str(value if value is not None else "")
+    if "\n" in text or "\r" in text or "\0" in text:
+        raise CardError("env_value")
+    text = text.strip().strip('"').strip("'").strip()
+    if not text:
+        raise CardError("env_value")
+    lines = _env_lines()
+    rendered = f"{key}={text}"
+    for index, line in enumerate(lines):
+        if _env_key(line) == key:
+            lines[index] = rendered
+            _write_env(lines)
+            return False
+    lines.append(rendered)
+    _write_env(lines)
+    return True
+
+
+def env_unset(name: Any) -> bool:
+    """Remove one variable's line (comments and other variables stay); ``False`` when it was absent."""
+    key = _text(name)
+    lines = _env_lines()
+    kept = [line for line in lines if _env_key(line) != key]
+    if len(kept) == len(lines):
+        return False
+    _write_env(kept)
+    return True
+
+
 def read_env() -> dict[str, str]:
     """``${NAME}`` values from the config root's ``.env`` — the host's own secret store.
 
@@ -89,19 +174,12 @@ def read_env() -> dict[str, str]:
     unresolved name stays literal so the panel shows ``${NAME}`` instead of a broken request.
     """
     out: dict[str, str] = {}
-    try:
-        text = (config_dir() / ".env").read_text(encoding="utf-8")
-    except OSError:
-        return out
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    for line in _env_lines():
+        key = _env_key(line)
+        if not key:
             continue
-        key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key:
-            out[key] = value
+        value = line.strip().partition("=")[2].strip().strip('"').strip("'")
+        out[key] = value
     return out
 
 
