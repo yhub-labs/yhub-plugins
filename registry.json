@@ -26,6 +26,18 @@
       "ref": "memos-v0.1.4"
     },
     {
+      "id": "vitals",
+      "name": "Vitals",
+      "name_zh": "本机体检",
+      "description": "CPU, memory, disk, network, battery, uptime and containers of this machine, as wall cards",
+      "description_zh": "这台机器的 CPU、内存、磁盘、网络、电池、运行时长和容器，直接变成墙面卡片",
+      "repo": "yhub-labs/yhub-plugins",
+      "subdir": "vitals",
+      "version": "0.1.0",
+      "min_yhub": "0.1.8",
+      "ref": "vitals-v0.1.0"
+    },
+    {
       "id": "weather",
       "name": "Weather",
       "name_zh": "天气",

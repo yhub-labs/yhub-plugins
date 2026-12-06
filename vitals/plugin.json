@@ -1,0 +1,99 @@
+{
+  "schema": 2,
+  "id": "vitals",
+  "name": "@name",
+  "icon": "stethoscope",
+  "description": "@description",
+  "keywords": "vitals system monitor cpu memory disk battery network 系统 监控 温度 电量 磁盘",
+  "kind": "third-party",
+  "trust": "full",
+  "version": "0.1.0",
+  "min_yhub": "0.1.8",
+  "enable": {
+    "default": true
+  },
+  "faces": {
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/api/vitals",
+        "handler": "_snapshot",
+        "params": []
+      },
+      {
+        "method": "GET",
+        "path": "/api/vitals/config",
+        "handler": "_config_get",
+        "params": []
+      },
+      {
+        "method": "POST",
+        "path": "/api/vitals/config",
+        "handler": "_config_save",
+        "params": [
+          {
+            "name": "payload",
+            "in": "body",
+            "fields": [
+              {
+                "name": "interval",
+                "type": "int",
+                "required": false,
+                "default": 3,
+                "help": "@param.interval"
+              },
+              {
+                "name": "disk_path",
+                "type": "str",
+                "required": false,
+                "default": "/",
+                "help": "@param.disk_path"
+              },
+              {
+                "name": "iface",
+                "type": "str",
+                "required": false,
+                "default": "",
+                "help": "@param.iface"
+              },
+              {
+                "name": "docker",
+                "type": "bool",
+                "required": false,
+                "default": true,
+                "help": "@param.docker"
+              },
+              {
+                "name": "processes",
+                "type": "int",
+                "required": false,
+                "default": 5,
+                "help": "@param.processes"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "cli": {
+      "command": "vitals",
+      "help": "@cli.help",
+      "handler": "_cli_show",
+      "params": [
+        {
+          "name": "section",
+          "type": "str",
+          "required": false,
+          "default": "",
+          "positional": true,
+          "nargs": "?",
+          "help": "@param.section"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "launcher": true,
+    "panel": "panel/index.html"
+  }
+}

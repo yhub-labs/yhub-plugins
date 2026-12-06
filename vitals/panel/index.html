@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vitals</title>
+<!--
+  This machine, live. One self-contained file: inline CSS + JS, no build step, no host imports.
+
+  Data comes from the plugin's own `GET /api/vitals` (one cached sample of the machine), the panel
+  keeps its own ring buffer to draw the sparklines — the wall stays simple text, the history lives
+  here — and `POST /api/vitals/config` writes what this screen edits.
+-->
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0b0d10; --panel: #12161b; --card: #171c22; --line: #262e37; --line-soft: #1e252d;
+    --text: #e7eaee; --dim: #93a0ad; --accent: #7cc4ff; --accent-2: #a78bfa;
+    --ok: #4ade80; --warn: #fbbf24; --alert: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6f8; --panel: #fff; --card: #fff; --line: #dfe4ea; --line-soft: #edf0f4;
+      --text: #14181d; --dim: #5c6773; --accent: #0b74c4; --accent-2: #7c3aed;
+      --ok: #15803d; --warn: #a16207; --alert: #b91c1c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 18px 20px 40px;
+         font: 14px/1.5 system-ui, -apple-system, "PingFang SC", sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand .dot { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+                background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #071018; font-weight: 700; font-size: 13px; }
+  .muted { color: var(--dim); font-size: 12px; }
+  .spacer { flex: 1 1 auto; }
+  button, input, select { font: inherit; color: var(--text); background: var(--panel);
+                          border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; }
+  input { font-family: var(--mono); font-size: 12.5px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .tile .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+  .tile .name { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+  .tile .big { font-size: 30px; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .tile .big small { font-size: 13px; color: var(--dim); margin-left: 3px; letter-spacing: 0; }
+  .tile .sub { color: var(--dim); font-size: 12px; min-height: 18px; }
+  canvas { display: block; width: 100%; height: 56px; margin-top: 6px; }
+
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px 18px; }
+  .fact .k { color: var(--dim); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; }
+  .fact .v { font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s; }
+  .bar.warn i { background: var(--warn); } .bar.alert i { background: var(--alert); }
+
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  th, td { text-align: left; padding: 4px 0; font-weight: 400; }
+  th { color: var(--dim); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; width: 64px; }
+  td.cmd { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .config { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .config label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--dim);
+                  letter-spacing: .05em; text-transform: uppercase; }
+  .config input[type="number"] { width: 78px; }
+  .config input[type="text"] { width: 130px; }
+  .config .check { flex-direction: row; align-items: center; gap: 6px; text-transform: none; font-size: 12.5px; letter-spacing: 0; }
+  .error { border: 1px solid color-mix(in srgb, var(--alert) 55%, var(--line));
+           background: color-mix(in srgb, var(--alert) 10%, transparent);
+           border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .error b { display: block; }
+  [hidden] { display: none !important; }
+</style>
+
+<header>
+  <div class="brand"><span class="dot">V</span><h1 id="title">Vitals</h1></div>
+  <span class="muted" id="stamp"></span>
+  <span class="spacer"></span>
+  <span class="muted" id="host"></span>
+  <button id="reload" class="ghost" type="button">刷新</button>
+</header>
+
+<div class="error" id="err" hidden><b id="errMsg"></b><span class="muted" id="errHint"></span></div>
+<div class="error" id="unsupported" hidden><b id="unsupportedMsg"></b><span class="muted" id="unsupportedHint"></span></div>
+
+<div class="grid" id="grid">
+  <div class="panel tile">
+    <div class="head"><span class="name" id="cpuName">CPU</span><span class="spacer"></span><span class="muted" id="cpuSub"></span></div>
+    <div class="big" id="cpuBig">—</div>
+    <canvas id="cpuChart" height="56"></canvas>
+  </div>
+  <div class="panel tile">
+    <div class="head"><span class="name" id="memName">Memory</span><span class="spacer"></span><span class="muted" id="memSub"></span></div>
+    <div class="big" id="memBig">—</div>
+    <canvas id="memChart" height="56"></canvas>
+  </div>
+  <div class="panel tile">
+    <div class="head"><span class="name" id="diskName">Disk</span><span class="spacer"></span><span class="muted" id="diskSub"></span></div>
+    <div class="big" id="diskBig">—</div>
+    <div class="bar" id="diskBar"><i style="width:0%"></i></div>
+  </div>
+  <div class="panel tile">
+    <div class="head"><span class="name" id="netName">Network</span><span class="spacer"></span><span class="muted" id="netSub"></span></div>
+    <div class="big" id="netBig">—</div>
+    <canvas id="netChart" height="56"></canvas>
+  </div>
+</div>
+
+<div class="side" style="margin-top:12px">
+  <div class="panel">
+    <div class="facts" id="facts"></div>
+  </div>
+  <div class="panel">
+    <table>
+      <thead><tr><th id="topName">Top processes</th><th class="n">CPU</th><th class="n">MEM</th></tr></thead>
+      <tbody id="procs"></tbody>
+    </table>
+  </div>
+  <div class="panel">
+    <div class="config">
+      <label><span id="lInterval">Sample (s)</span><input id="fInterval" type="number" min="1" max="60" step="1"></label>
+      <label><span id="lDisk">Disk path</span><input id="fDisk" type="text"></label>
+      <label><span id="lIface">Interface</span><input id="fIface" type="text" placeholder="auto"></label>
+      <label><span id="lProcs">Top N</span><input id="fProcs" type="number" min="1" max="12" step="1"></label>
+      <label class="check"><input id="fDocker" type="checkbox" style="width:auto"> <span id="lDocker">Docker</span></label>
+      <span class="spacer"></span>
+      <button id="save" class="primary" type="button">保存</button>
+    </div>
+    <div class="muted" id="cfgNote" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<script>
+const STRINGS = {
+  en: {
+    title: 'Vitals', reload: 'Refresh', cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network',
+    battery: 'Battery', cycles: 'Cycles', uptime: 'Uptime', load: 'Load', procs: 'Processes', threads: 'Threads',
+    top: 'Top processes', docker: 'Docker', running: 'Running', stopped: 'Stopped', images: 'Images',
+    interval: 'Sample (s)', diskPath: 'Disk path', iface: 'Interface', topN: 'Top N', save: 'Save',
+    saved: 'Saved — the next sample uses it', sampling: 'sampled {time} · every {s}s',
+    noBattery: 'No battery', dockerOff: 'Docker counts are off', dockerMissing: 'Docker is not answering',
+    unsupported: 'This screen reads macOS commands (top, sysctl, df, netstat, pmset, ps).',
+    unsupportedHint: 'On another platform the plugin reports it and shows no cards.',
+    down: 'down', up: 'up', used: 'used', free: 'free', swap: 'swap', loadShort: 'load',
+    failed: 'Could not read the machine', state: 'State',
+  },
+  'zh-CN': {
+    title: '本机体检', reload: '刷新', cpu: 'CPU', memory: '内存', disk: '磁盘', network: '网络',
+    battery: '电池', cycles: '循环', uptime: '已运行', load: '负载', procs: '进程', threads: '线程',
+    top: '最吃 CPU 的进程', docker: 'Docker', running: '运行中', stopped: '已停止', images: '镜像',
+    interval: '采样间隔', diskPath: '磁盘路径', iface: '网卡', topN: '进程数', save: '保存',
+    saved: '已保存，下一次采样生效', sampling: '{time} 采样 · 每 {s} 秒',
+    noBattery: '没有电池', dockerOff: '未统计 Docker', dockerMissing: 'Docker 没有响应',
+    unsupported: '这个界面读的是 macOS 自带命令（top、sysctl、df、netstat、pmset、ps）。',
+    unsupportedHint: '其他平台上插件会直接说明，也不会生成卡片。',
+    down: '下行', up: '上行', used: '已用', free: '可用', swap: '交换', loadShort: '负载',
+    failed: '读不到本机数据', state: '状态',
+  },
+};
+let lang = 'en';
+const $ = (id) => document.getElementById(id);
+const t = (key, vars = {}) => {
+  const table = STRINGS[lang] || STRINGS.en;
+  return (table[key] || STRINGS.en[key] || key).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function bytes(value) {
+  if (value === null || value === undefined) return '—';
+  const units = ['B', 'K', 'M', 'G', 'T'];
+  let size = Number(value), i = 0;
+  while (Math.abs(size) >= 1024 && i < units.length - 1) { size /= 1024; i += 1; }
+  return `${size >= 100 ? size.toFixed(0) : size.toFixed(1)}${units[i]}`;
+}
+const rate = (value) => (value === null || value === undefined) ? '—' : (value < 1024 ? `${value.toFixed(0)} B/s` : `${bytes(value)}/s`);
+function duration(seconds) {
+  if (seconds === null || seconds === undefined) return '—';
+  const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
+  return d ? `${d}d ${h}h` : (h ? `${h}h ${m}m` : `${m}m`);
+}
+
+/* ------------------------------------------------------------------ sparkline */
+
+class Spark {
+  constructor(canvas, { max = 90, fill = true } = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.values = [];
+    this.max = max;
+    this.fill = fill;
+    this.ceiling = null;
+  }
+  push(value) {
+    if (value === null || value === undefined || Number.isNaN(value)) return;
+    this.values.push(Number(value));
+    if (this.values.length > this.max) this.values.shift();
+    this.draw();
+  }
+  draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const width = this.canvas.clientWidth || 300;
+    const height = this.canvas.clientHeight || 56;
+    if (this.canvas.width !== Math.round(width * dpr)) {
+      this.canvas.width = Math.round(width * dpr);
+      this.canvas.height = Math.round(height * dpr);
+    }
+    const ctx = this.ctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const style = getComputedStyle(document.documentElement);
+    const accent = style.getPropertyValue('--accent').trim() || '#7cc4ff';
+    const line = style.getPropertyValue('--line-soft').trim() || '#222';
+    const values = this.values;
+    if (values.length < 2) return;
+    const top = Math.max(this.ceiling || 0, ...values) || 1;
+    // The whole buffer always spans the width: at five samples the line already reads as a trend
+    // instead of a sliver, and it does not jump when the ring fills up.
+    const slots = Math.max(1, Math.min(this.max, values.length) - 1);
+    const step = width / slots;
+    const offset = 0;
+    const y = (v) => height - 4 - (Math.min(v, top) / top) * (height - 10);
+    // baseline
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, height - 0.5);
+    ctx.lineTo(width, height - 0.5);
+    ctx.stroke();
+    ctx.beginPath();
+    values.forEach((v, i) => {
+      const x = offset + i * step;
+      if (i === 0) ctx.moveTo(x, y(v)); else ctx.lineTo(x, y(v));
+    });
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    if (this.fill) {
+      ctx.lineTo(offset + (values.length - 1) * step, height);
+      ctx.lineTo(offset, height);
+      ctx.closePath();
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = accent;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // live dot
+    const lastX = offset + (values.length - 1) * step;
+    const lastY = y(values[values.length - 1]);
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+  }
+}
+
+const cpuChart = new Spark($('cpuChart'), { ceiling: 100 });
+const memChart = new Spark($('memChart'), { ceiling: 100 });
+const netChart = new Spark($('netChart'), { max: 90 });
+
+/* ------------------------------------------------------------------ state */
+
+let config = { interval: 3, disk_path: '/', iface: '', docker: true, processes: 5 };
+let timer = null;
+let supported = true;
+
+function api(url, options) {
+  return fetch(url, options).then(async (res) => {
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || body.ok === false) {
+      const error = new Error(body.error || `HTTP ${res.status}`);
+      error.hint = body.hint || '';
+      throw error;
+    }
+    return body;
+  });
+}
+
+function paint() {
+  document.documentElement.lang = lang;
+  $('title').textContent = t('title');
+  $('reload').textContent = t('reload');
+  $('cpuName').textContent = t('cpu');
+  $('memName').textContent = t('memory');
+  $('diskName').textContent = t('disk');
+  $('netName').textContent = t('network');
+  $('topName').textContent = t('top');
+  $('lInterval').textContent = t('interval');
+  $('lDisk').textContent = t('diskPath');
+  $('lIface').textContent = t('iface');
+  $('lProcs').textContent = t('topN');
+  $('lDocker').textContent = t('docker');
+  $('save').textContent = t('save');
+  $('unsupportedMsg').textContent = t('unsupported');
+  $('unsupportedHint').textContent = t('unsupportedHint');
+}
+
+function showError(error) {
+  $('err').hidden = !error;
+  if (!error) return;
+  $('errMsg').textContent = error.message || t('failed');
+  $('errHint').textContent = error.hint || '';
+}
+
+/* ------------------------------------------------------------------ render */
+
+function render(body) {
+  const sample = body.sample || {};
+  config = body.config || config;
+  supported = body.supported !== false;
+
+  const cpu = sample.cpu || {};
+  const mem = sample.mem || {};
+  const disk = sample.disk || {};
+  const net = sample.net || {};
+  const battery = sample.battery || {};
+
+  const memPercent = (mem.total && mem.used !== undefined) ? Math.round(mem.used / mem.total * 100) : null;
+  const downRate = net.rx ?? null;
+
+  $('cpuBig').innerHTML = `${cpu.percent ?? '—'}<small>%</small>`;
+  $('cpuSub').textContent = `${t('loadShort')} ${(sample.load || [])[0]?.toFixed(2) ?? '—'}`;
+  cpuChart.push(cpu.percent ?? null);
+
+  $('memBig').innerHTML = `${memPercent ?? '—'}<small>%</small>`;
+  $('memSub').textContent = `${bytes(mem.used)} / ${bytes(mem.total)}`;
+  memChart.push(memPercent);
+
+  $('diskBig').innerHTML = `${disk.percent ?? '—'}<small>%</small>`;
+  $('diskSub').textContent = `${bytes(disk.free)} ${t('free')} · ${bytes(disk.used)} ${t('used')}`;
+  const bar = $('diskBar');
+  bar.querySelector('i').style.width = `${Math.min(100, disk.percent || 0)}%`;
+  bar.className = `bar${(disk.percent || 0) >= 90 ? ' alert' : (disk.percent || 0) >= 75 ? ' warn' : ''}`;
+
+  $('netBig').innerHTML = `${rate(downRate)}`;
+  $('netSub').textContent = `${net.iface || '—'} · ↑ ${rate(net.tx)}`;
+  netChart.push(downRate === null ? null : Math.round(downRate));
+
+  // Facts come from the cards the plugin already rendered: one place decides the label wording
+  const cards = body.cards || {};
+  const facts = ['battery', 'system', 'docker'].flatMap((key) =>
+    (cards[key]?.blocks || []).map((block) => [block.label, block.value]));
+  if (!facts.length) facts.push([t('state'), '—']);
+  $('facts').innerHTML = facts.map(([k, v]) => `
+    <div class="fact"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('');
+
+  const rows = sample.top || [];
+  $('procs').innerHTML = rows.map((row) => `
+    <tr><td class="cmd" title="${esc(row.command)}">${esc(row.name)}</td>
+        <td class="n">${row.cpu.toFixed(1)}%</td><td class="n">${row.mem.toFixed(1)}%</td></tr>`).join('')
+    || `<tr><td colspan="3" class="muted">—</td></tr>`;
+
+  $('stamp').textContent = t('sampling', {
+    time: new Date((sample.ts || Date.now() / 1000) * 1000).toLocaleTimeString(),
+    s: config.interval,
+  });
+  $('host').textContent = `${sample.cores ?? '?'}C · ${bytes(mem.total)}`;
+  paintConfig();
+}
+
+function paintConfig() {
+  if (document.activeElement && document.activeElement.closest('.config')) return; // don't fight the user
+  $('fInterval').value = config.interval;
+  $('fDisk').value = config.disk_path;
+  $('fIface').value = config.iface;
+  $('fProcs').value = config.processes;
+  $('fDocker').checked = config.docker !== false;
+}
+
+/* ------------------------------------------------------------------ polling */
+
+async function poll() {
+  try {
+    const body = await api('/api/vitals');
+    supported = body.supported !== false;
+    $('unsupported').hidden = supported;
+    $('grid').hidden = !supported;
+    if (!supported) return;
+    render(body);
+    showError(null);
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function restart() {
+  clearInterval(timer);
+  timer = setInterval(poll, Math.max(1, Number(config.interval) || 3) * 1000);
+}
+
+$('save').addEventListener('click', async () => {
+  const payload = {
+    interval: Number($('fInterval').value) || 3,
+    disk_path: $('fDisk').value.trim() || '/',
+    iface: $('fIface').value.trim(),
+    docker: $('fDocker').checked,
+    processes: Number($('fProcs').value) || 5,
+  };
+  try {
+    const body = await api('/api/vitals/config', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    config = body.config;
+    $('cfgNote').textContent = t('saved');
+    restart();
+    await poll();
+  } catch (error) {
+    showError(error);
+  }
+});
+
+$('reload').addEventListener('click', poll);
+window.addEventListener('resize', () => { cpuChart.draw(); memChart.draw(); netChart.draw(); });
+window.addEventListener('storage', (e) => {
+  if (e.key !== 'yhub.lang') return;
+  lang = e.newValue === 'zh-CN' ? 'zh-CN' : 'en';
+  paint();
+});
+
+(async () => {
+  try {
+    const payload = await api('/api/settings');
+    const settings = payload.settings || payload;
+    lang = String(settings.ui_language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  } catch {
+    lang = navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  }
+  paint();
+  try {
+    const body = await api('/api/vitals/config');
+    config = body.config || config;
+    supported = body.supported !== false;
+  } catch (error) {
+    showError(error);
+  }
+  paintConfig();
+  await poll();
+  restart();
+})();
+</script>
+</html>
