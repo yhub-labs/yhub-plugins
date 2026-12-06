@@ -133,6 +133,90 @@ def _tiles() -> list[dict]:
     return tiles
 
 
+
+#: The wall card draws itself: a hero (icon + temperature + condition), one facts line, and the next
+#: 24 hours as a tiny curve. It is one self-contained HTML file — no network, no host API — and gets its
+#: numbers from ``embed.data`` over ``postMessage`` (see the host's docs/plugin-trust.md).
+#: Sized for a card body (~100 px): three short lines, no scrolling.
+HERO = """<!doctype html><meta charset="utf-8">
+<style>
+  :root { color-scheme: dark light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2px 1px 0; color: #e6e8ea; background: transparent;
+    font: 12px/1.35 system-ui, -apple-system, "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  body.light { color: #14181d; }
+  .hero { display: flex; align-items: baseline; gap: 7px; }
+  .icon { font-size: 22px; line-height: 1; }
+  .temp { font-size: 30px; font-weight: 300; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+  .cond { color: #93a0ad; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.light .cond, body.light .facts { color: #5c6773; }
+  .facts {
+    margin-top: 2px; color: #93a0ad; font-size: 11.5px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .facts b { font-weight: 600; color: inherit; }
+  .curve { display: block; width: 100%; height: 22px; margin-top: 6px; }
+  .curve path { fill: none; stroke: currentColor; stroke-width: 1.5; opacity: .55; vector-effect: non-scaling-stroke; }
+  .curve circle { fill: currentColor; opacity: .8; }
+</style>
+<div class="hero"><span class="icon" id="icon">·</span><span class="temp" id="temp">—</span><span class="cond" id="cond"></span></div>
+<div class="facts" id="facts"></div>
+<svg class="curve" id="curve" viewBox="0 0 120 22" preserveAspectRatio="none" aria-hidden="true"></svg>
+<script>
+  const $ = (id) => document.getElementById(id)
+  const paint = (msg) => {
+    const d = msg.data || {}
+    document.body.classList.toggle('light', msg.theme === 'light')
+    $('icon').textContent = d.icon || '·'
+    $('temp').textContent = d.temp == null ? '—' : Math.round(d.temp) + '°'
+    $('cond').textContent = d.text || ''
+    $('facts').innerHTML = [
+      d.hi != null ? 'high <b>' + Math.round(d.hi) + '°</b>' : '',
+      d.lo != null ? 'low <b>' + Math.round(d.lo) + '°</b>' : '',
+      d.feels != null ? 'feels <b>' + Math.round(d.feels) + '°</b>' : '',
+      d.humidity != null ? 'humidity <b>' + d.humidity + '%</b>' : '',
+    ].filter(Boolean).join(' · ')
+    const hours = Array.isArray(d.hours) ? d.hours.filter((v) => typeof v === 'number') : []
+    const svg = $('curve')
+    svg.innerHTML = ''
+    if (hours.length < 3) return
+    const min = Math.min(...hours), max = Math.max(...hours), span = max - min || 1
+    const step = 120 / (hours.length - 1)
+    const pts = hours.map((v, i) => [i * step, 20 - ((v - min) / span) * 18])
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+    svg.innerHTML = '<path d="' + line + '"/><circle cx="' + pts[0][0] + '" cy="' + pts[0][1]
+      + '" r="1.6"/><circle cx="' + pts[pts.length - 1][0] + '" cy="' + pts[pts.length - 1][1] + '" r="1.6"/>'
+  }
+  addEventListener('message', (event) => {
+    const msg = event.data
+    if (!msg || msg.type !== 'yhub:cell') return
+    paint(msg)
+  })
+</script>
+"""
+
+
+def _hero(data: dict, loc: dict, unit: str) -> dict:
+    """The card's own drawing payload: numbers only, the HTML adds the styling."""
+    now, today = data["now"], (data["days"] or [{}])[0]
+    hours = [h["temp"] for h in (data.get("hours") or []) if isinstance(h.get("temp"), (int, float))]
+    return {
+        "name": loc["name"],
+        "icon": W.wmo_emoji(now["code"]),
+        "text": _label(now["code"]),
+        "temp": now["temp"],
+        "feels": now.get("apparent"),
+        "humidity": now.get("humidity"),
+        "hi": today.get("hi"),
+        "lo": today.get("lo"),
+        "hours": hours[:24],
+        "unit": unit,
+    }
+
+
 TOOL_META = {"ready": lambda: True, "status": _status, "tiles": _tiles}
 
 
@@ -158,9 +242,10 @@ def _fetch_tiles(specs: list[dict]) -> dict:
             continue
         now, today = data["now"], (data["days"] or [{}])[0]
         unit = cfg["unit"]
+        # The hero already shows the current temperature and condition, so the card's summary line (the
+        # subtitle) says something else: today's range and the condition word.
         summary = t(
-            "cell.summary",
-            temp=W.temp(now["temp"], unit),
+            "cell.header",
             text=_label(now["code"]),
             hi=W.temp(today.get("hi"), unit),
             lo=W.temp(today.get("lo"), unit),
@@ -174,7 +259,14 @@ def _fetch_tiles(specs: list[dict]) -> dict:
                        pop=day["pop"] if day.get("pop") is not None else "—")}
             for day in data["days"][1:4]
         ]
-        out[spec["id"]] = ok(clip(summary, 80), detail=detail, updated_at=None)
+        # The card draws itself: the hero HTML plus the numbers it needs. `blocks` stay for the
+        # tooltip / the trend series the wall keeps from the first metric, `detail` for the failure-free
+        # fallback text when a host ignores `embed`.
+        out[spec["id"]] = ok(clip(summary, 80), detail=detail, updated_at=None,
+                             blocks=[{"label": t("cell.block.temp"), "value": W.temp(now["temp"], unit)},
+                                     {"label": t("cell.block.hi"), "value": W.temp(today.get("hi"), unit)},
+                                     {"label": t("cell.block.lo"), "value": W.temp(today.get("lo"), unit)}],
+                             embed={"html": HERO, "data": _hero(data, loc, unit)})
     return out
 
 

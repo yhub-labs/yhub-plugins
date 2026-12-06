@@ -55,5 +55,9 @@
   "search.hint": "换个更短的地名，或加上省/国家，例如 上海 浦东",
   "err.geocode": "地名查询没有响应",
   "err.geocode_hint": "检查网络；地点搜索需要访问 geocoding-api.open-meteo.com",
-  "cli.search_usage": "用法：`yhub weather search <地名>`"
+  "cli.search_usage": "用法：`yhub weather search <地名>`",
+  "cell.block.temp": "气温",
+  "cell.block.hi": "最高",
+  "cell.block.lo": "最低",
+  "cell.header": "今天 {hi} / {lo} · {text}"
 }

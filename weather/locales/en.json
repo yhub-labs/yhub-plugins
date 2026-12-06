@@ -55,5 +55,9 @@
   "search.hint": "Try a shorter name, or add a province or country, e.g. Shanghai Pudong",
   "err.geocode": "The place search did not answer",
   "err.geocode_hint": "Check the network; the place search needs geocoding-api.open-meteo.com",
-  "cli.search_usage": "Usage: `yhub weather search <name>`"
+  "cli.search_usage": "Usage: `yhub weather search <name>`",
+  "cell.block.temp": "Temp",
+  "cell.block.hi": "High",
+  "cell.block.lo": "Low",
+  "cell.header": "Today {hi} / {lo} · {text}"
 }

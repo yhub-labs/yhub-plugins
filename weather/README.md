@@ -15,6 +15,10 @@ yhub weather forecast                                      # 7 days
 yhub weather list && yhub weather remove 上海
 ```
 
+The wall card **draws itself**: a hero (icon, temperature, condition), one facts line and the next 24
+hours as a small curve, all in a sandboxed iframe that gets its numbers over `postMessage` — no network,
+no host API (see the host's `docs/plugin-trust.md`). The panel is where the detail lives.
+
 The same three moves live in the panel at `/?tool=weather`: **添加位置** searches open-meteo's free
 gazetteer, one click adds the result, the ✕ on a place removes it, and the `°C`/`°F` switch saves the
 unit. Each location becomes a wall cell `weather.<slug>` on the next refresh.
