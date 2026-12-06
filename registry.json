@@ -9,9 +9,9 @@
       "description_zh": "任意 JSON 接口变成墙面卡片：URL + 路径 + 模板，不写代码",
       "repo": "yhub-labs/yhub-plugins",
       "subdir": "httpjson",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "min_yhub": "0.1.8",
-      "ref": "httpjson-v0.1.0"
+      "ref": "httpjson-v0.1.1"
     },
     {
       "id": "memos",

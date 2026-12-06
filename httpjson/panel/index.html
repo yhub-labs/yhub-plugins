@@ -66,6 +66,9 @@
   }
 
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+  /* First run: the preset gallery is the whole screen — no empty rail, no empty preview box */
+  .layout.empty { grid-template-columns: minmax(0, 1fr); }
+  .layout.empty .rail, .layout.empty .side { display: none; }
   .rail { padding: 10px; }
   .rail .head { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; }
   .rail .head span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
@@ -372,6 +375,7 @@ function paint() {
   $('refresh').textContent = t('preview');
   $('fieldsTitle').textContent = t('fields');
   $('presetTitle').textContent = t('presetsTitle');
+  document.querySelector('.layout').classList.toggle('empty', cards.length === 0);
   $('rawTitle').textContent = t('raw');
   $('filter').placeholder = t('filter');
   $('addBlock').textContent = '＋';

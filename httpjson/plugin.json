@@ -7,7 +7,7 @@
   "keywords": "http json api 卡片 接口 数据 行情 监控 webhook rest",
   "kind": "third-party",
   "trust": "full",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "min_yhub": "0.1.8",
   "enable": {
     "default": true
