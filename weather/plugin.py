@@ -146,6 +146,7 @@ HERO = """<!doctype html><meta charset="utf-8">
     margin: 0; padding: 2px 1px 0; color: #e6e8ea; background: transparent;
     font: 12px/1.35 system-ui, -apple-system, "PingFang SC", sans-serif;
     -webkit-font-smoothing: antialiased; overflow: hidden;
+    display: flex; flex-direction: column; height: 100vh;
   }
   body.light { color: #14181d; }
   .hero { display: flex; align-items: baseline; gap: 7px; }
@@ -158,7 +159,7 @@ HERO = """<!doctype html><meta charset="utf-8">
     overflow: hidden; text-overflow: ellipsis;
   }
   .facts b { font-weight: 600; color: inherit; }
-  .curve { display: block; width: 100%; height: 22px; margin-top: 6px; }
+  .curve { display: block; width: 100%; flex: 1 1 auto; min-height: 20px; margin-top: 6px; }
   .curve path { fill: none; stroke: currentColor; stroke-width: 1.5; opacity: .55; vector-effect: non-scaling-stroke; }
   .curve circle { fill: currentColor; opacity: .8; }
 </style>
@@ -173,11 +174,12 @@ HERO = """<!doctype html><meta charset="utf-8">
     $('icon').textContent = d.icon || '·'
     $('temp').textContent = d.temp == null ? '—' : Math.round(d.temp) + '°'
     $('cond').textContent = d.text || ''
+    const L = d.labels || {}
     $('facts').innerHTML = [
-      d.hi != null ? 'high <b>' + Math.round(d.hi) + '°</b>' : '',
-      d.lo != null ? 'low <b>' + Math.round(d.lo) + '°</b>' : '',
-      d.feels != null ? 'feels <b>' + Math.round(d.feels) + '°</b>' : '',
-      d.humidity != null ? 'humidity <b>' + d.humidity + '%</b>' : '',
+      d.hi != null ? (L.hi || 'H') + ' <b>' + Math.round(d.hi) + '°</b>' : '',
+      d.lo != null ? (L.lo || 'L') + ' <b>' + Math.round(d.lo) + '°</b>' : '',
+      d.feels != null ? (L.feels || 'feels') + ' <b>' + Math.round(d.feels) + '°</b>' : '',
+      d.humidity != null ? (L.humidity || 'humidity') + ' <b>' + d.humidity + '%</b>' : '',
     ].filter(Boolean).join(' · ')
     const hours = Array.isArray(d.hours) ? d.hours.filter((v) => typeof v === 'number') : []
     const svg = $('curve')
@@ -214,6 +216,8 @@ def _hero(data: dict, loc: dict, unit: str) -> dict:
         "lo": today.get("lo"),
         "hours": hours[:24],
         "unit": unit,
+        "labels": {"hi": t("hero.hi"), "lo": t("hero.lo"), "feels": t("hero.feels"),
+                   "humidity": t("hero.humidity")},
     }
 
 

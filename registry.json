@@ -45,9 +45,9 @@
       "description_zh": "每个地点一张墙面卡：实况与七日预报（open-meteo，免 key）",
       "repo": "yhub-labs/yhub-plugins",
       "subdir": "weather",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "min_yhub": "0.1.8",
-      "ref": "weather-v0.3.0"
+      "ref": "weather-v0.3.1"
     },
     {
       "id": "zdic",

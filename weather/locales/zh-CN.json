@@ -59,5 +59,9 @@
   "cell.block.temp": "气温",
   "cell.block.hi": "最高",
   "cell.block.lo": "最低",
-  "cell.header": "今天 {hi} / {lo} · {text}"
+  "cell.header": "今天 {hi} / {lo} · {text}",
+  "hero.hi": "高",
+  "hero.lo": "低",
+  "hero.feels": "体感",
+  "hero.humidity": "湿度"
 }

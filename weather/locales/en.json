@@ -59,5 +59,9 @@
   "cell.block.temp": "Temp",
   "cell.block.hi": "High",
   "cell.block.lo": "Low",
-  "cell.header": "Today {hi} / {lo} · {text}"
+  "cell.header": "Today {hi} / {lo} · {text}",
+  "hero.hi": "H",
+  "hero.lo": "L",
+  "hero.feels": "feels",
+  "hero.humidity": "humidity"
 }
